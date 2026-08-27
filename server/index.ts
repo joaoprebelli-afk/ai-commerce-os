@@ -1,4 +1,5 @@
 import express from "express";
+import { z } from "zod";
 import fs from "node:fs/promises";
 import multer from "multer";
 import path from "node:path";
@@ -6,9 +7,14 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CsvRepository } from "./repositories/csvRepository.js";
-import { ProductRepository, productInputSchema, productLifecycleStatuses } from "./repositories/productRepository.js";
+import { ProductRepository, productInputSchema, productLifecycleStatuses, angleStatuses, exploreExploitValues } from "./repositories/productRepository.js";
 import { commissionBy, sumPerformance } from "./services/metrics.js";
 import { storeProductScreenshot } from "./services/screenshots.js";
+import { evidenceLevels, productSignalTypes } from "./services/evidence.js";
+import { persuasionMechanisms } from "./services/persuasion.js";
+import { rankAngles } from "./services/ranking.js";
+import { buildBriefContext } from "./services/briefContext.js";
+import { strategyStatuses, productionStatuses, creativeOwners, nextActionFor } from "./services/production.js";
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +34,22 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/api/meta/statuses", (_req, res) => {
   res.json({ productLifecycleStatuses });
+});
+
+app.get("/api/meta/evidence-levels", (_req, res) => {
+  res.json({ evidenceLevels, productSignalTypes });
+});
+
+app.get("/api/meta/persuasion-mechanisms", (_req, res) => {
+  res.json({ persuasionMechanisms });
+});
+
+app.get("/api/meta/angle-statuses", (_req, res) => {
+  res.json({ angleStatuses });
+});
+
+app.get("/api/meta/creative-statuses", (_req, res) => {
+  res.json({ strategyStatuses, productionStatuses, exploreExploit: exploreExploitValues, owners: creativeOwners });
 });
 
 app.get("/api/meta/niches", async (_req, res, next) => {
@@ -219,6 +241,106 @@ app.post("/api/products/:productId/lifecycle", async (req, res, next) => {
   }
 });
 
+app.post("/api/products/:productId/signals", async (req, res, next) => {
+  try {
+    const signal = await productsRepo.addSignal(req.params.productId, req.body);
+    res.status(201).json(signal);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Validation failed", issues: error.flatten().fieldErrors });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.post("/api/products/:productId/buyer-hypotheses", async (req, res, next) => {
+  try {
+    const hypothesis = await productsRepo.addBuyerHypothesis(req.params.productId, req.body);
+    res.status(201).json(hypothesis);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Validation failed", issues: error.flatten().fieldErrors });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.post("/api/products/:productId/angles", async (req, res, next) => {
+  try {
+    const angle = await productsRepo.addAngle(req.params.productId, req.body);
+    res.status(201).json(angle);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Validation failed", issues: error.flatten().fieldErrors });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.get("/api/products/:productId/angles/:angleId/brief-context", async (req, res, next) => {
+  try {
+    const product = await productsRepo.find(req.params.productId);
+    if (!product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+    const angles = await productsRepo.anglesFor(product.product_id);
+    const angle = angles.find((row) => row.angle_id === req.params.angleId);
+    if (!angle) {
+      res.status(404).json({ error: "Angle not found" });
+      return;
+    }
+    const [signals, hypotheses, learnings] = await Promise.all([
+      productsRepo.signalsFor(product.product_id),
+      productsRepo.buyerHypothesesFor(product.product_id),
+      csv("data/learnings.csv").all()
+    ]);
+    const hypothesis = hypotheses.find((h) => h.buyer_hypothesis_id === angle.buyer_hypothesis_id) ?? null;
+    res.json(buildBriefContext(product, signals, hypothesis, angle, learnings));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/products/:productId/creatives", async (req, res, next) => {
+  try {
+    const creative = await productsRepo.addCreative(req.params.productId, req.body);
+    res.status(201).json(creative);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Validation failed", issues: error.flatten().fieldErrors });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.post("/api/products/:productId/creatives/:creativeId", async (req, res, next) => {
+  try {
+    const creative = await productsRepo.updateCreative(req.params.productId, req.params.creativeId, req.body);
+    res.json(creative);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Validation failed", issues: error.flatten().fieldErrors });
+      return;
+    }
+    next(error);
+  }
+});
+
+app.get("/api/creatives/board", async (_req, res, next) => {
+  try {
+    const creatives = await productsRepo.allCreatives();
+    const board = creatives.map((creative) => ({ ...creative, next_action: nextActionFor(creative.production_status) }));
+    res.json({ creatives: board, productionStatuses });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/products/:productId", async (req, res, next) => {
   try {
     const product = await productsRepo.find(req.params.productId);
@@ -227,9 +349,12 @@ app.get("/api/products/:productId", async (req, res, next) => {
       return;
     }
 
-    const [events, affiliateLinks, signals, creativeIdeas, creatives, experiments, performance, winners, learnings] =
+    const [events, buyerHypotheses, angles, creativePacks, affiliateLinks, signals, creativeIdeas, creatives, experiments, performance, winners, learnings] =
       await Promise.all([
         productsRepo.lifecycleFor(product.product_id),
+        productsRepo.buyerHypothesesFor(product.product_id),
+        productsRepo.anglesFor(product.product_id),
+        productsRepo.creativesFor(product.product_id),
         csv("data/affiliate_links.csv").all(),
         csv("data/product_signals.csv").all(),
         csv("data/creative_ideas.csv").all(),
@@ -241,9 +366,14 @@ app.get("/api/products/:productId", async (req, res, next) => {
       ]);
 
     const byProduct = (rows: Record<string, string>[]) => rows.filter((row) => row.product_id === product.product_id);
+    const productLearnings = byProduct(learnings);
     res.json({
       product,
       lifecycleEvents: events,
+      buyerHypotheses,
+      angles,
+      angleRanking: rankAngles(angles, buyerHypotheses, productLearnings),
+      creativePacks: creativePacks.map((c) => ({ ...c, next_action: nextActionFor(c.production_status) })),
       affiliateLinks: byProduct(affiliateLinks),
       signals: byProduct(signals),
       creativeIdeas: byProduct(creativeIdeas),

@@ -35,9 +35,16 @@ type Dashboard = {
   };
 };
 
+type AngleFactor = { level: string; reason: string };
+type RankedAngle = { angle_id: string; factors: Record<string, AngleFactor>; signal: number };
+
 type ProductDetail = {
   product: Row;
   lifecycleEvents: Row[];
+  buyerHypotheses: Row[];
+  angles: Row[];
+  angleRanking: RankedAngle[];
+  creativePacks: Row[];
   affiliateLinks: Row[];
   signals: Row[];
   creativeIdeas: Row[];
@@ -73,6 +80,7 @@ const nav = [
   { id: "testing", label: "Testing", icon: Beaker },
   { id: "winners", label: "Winners", icon: CheckCircle2 },
   { id: "creatives", label: "Creative Pipeline", icon: Sparkles },
+  { id: "workspace", label: "Creative Workspace", icon: LayoutGrid },
   { id: "experiments", label: "Experiments", icon: LayoutGrid },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
   { id: "tasks", label: "Tasks", icon: ClipboardList },
@@ -129,6 +137,7 @@ function Route({ page, openProduct }: { page: string; openProduct: (id: string) 
   if (page === "home") return <HomePage />;
   if (["products", "discovery", "testing", "winners"].includes(page)) return <ProductsPage mode={page} openProduct={openProduct} />;
   if (page === "creatives") return <CreativePipeline />;
+  if (page === "workspace") return <WorkspacePage />;
   if (page === "experiments") return <ExperimentsPage />;
   if (page === "analytics") return <AnalyticsPage />;
   if (page === "tasks") return <SimpleTablePage title="Tasks" endpoint="/api/tasks" empty="No tasks yet." />;
@@ -403,6 +412,511 @@ function FormSection({ title, children }: { title: string; children: React.React
   return <fieldset className="formSection"><legend>{title}</legend><div className="formGrid">{children}</div></fieldset>;
 }
 
+function EvidenceBadge({ level }: { level?: string }) {
+  const known = ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
+  const l = (level || "UNKNOWN").toUpperCase();
+  const cls = known.includes(l) ? l.toLowerCase() : "unknown";
+  return <span className={`ev ev-${cls}`}>{l}</span>;
+}
+
+function ProductIntelligence({ productId, signals, onSaved }: { productId: string; signals: Row[]; onSaved: () => void }) {
+  const { data: meta } = useApi<{ evidenceLevels: string[]; productSignalTypes: string[] }>("/api/meta/evidence-levels");
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ signal_type: "", value: "", evidence_level: "", source: "" });
+  const [error, setError] = useState("");
+  const levels = meta?.evidenceLevels ?? ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
+  const types = meta?.productSignalTypes ?? [];
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    const response = await fetch(`/api/products/${productId}/signals`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form)
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body) {
+      setError(body ? JSON.stringify(body.issues ?? body.error) : `Request failed (${response.status})`);
+      return;
+    }
+    setForm({ signal_type: "", value: "", evidence_level: "", source: "" });
+    setOpen(false);
+    onSaved();
+  };
+
+  return (
+    <div className="panel intel">
+      <div className="intelHead">
+        <h3>Product Intelligence</h3>
+        <button className="ghost" type="button" onClick={() => setOpen((v) => !v)}>{open ? "Cancel" : "+ Add signal"}</button>
+      </div>
+      <p className="muted intelNote">O que sabemos sobre este produto. Cada linha carrega seu nivel de evidencia — inferencias nunca aparecem como fato.</p>
+      {open && (
+        <form className="intelForm" onSubmit={submit}>
+          <label className="field"><span>Type</span>
+            <input list="signalTypes" value={form.signal_type} onChange={(e) => setForm({ ...form, signal_type: e.target.value })} placeholder="demand, buyer_pain..." required />
+            <datalist id="signalTypes">{types.map((t) => <option key={t} value={t} />)}</datalist>
+          </label>
+          <label className="field"><span>Evidence</span>
+            <select value={form.evidence_level} onChange={(e) => setForm({ ...form, evidence_level: e.target.value })} required>
+              <option value="">Select</option>
+              {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field wide"><span>Value / what we believe</span>
+            <input value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} required />
+          </label>
+          <label className="field"><span>Source</span>
+            <input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} placeholder="shopee listing, review, hunch..." />
+          </label>
+          <button className="primary" type="submit">Add</button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+      {signals.length === 0 ? (
+        <p className="muted">No signals yet. Add the first thing you know (or assume) about this product.</p>
+      ) : (
+        <div className="intelList">
+          {signals.map((s) => (
+            <div key={s.signal_id} className="intelRow">
+              <EvidenceBadge level={s.evidence_level} />
+              <div className="intelBody">
+                <span className="intelType">{s.signal_type}</span>
+                <strong>{s.value}</strong>
+                <span className="intelMeta">{[s.source, s.observed_date].filter(Boolean).join(" · ") || "no source"}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BuyerHypotheses({ productId, hypotheses, signals, onSaved }: { productId: string; hypotheses: Row[]; signals: Row[]; onSaved: () => void }) {
+  const { data: meta } = useApi<{ persuasionMechanisms: { name: string; requires_evidence: boolean }[] }>("/api/meta/persuasion-mechanisms");
+  const { data: levelsMeta } = useApi<{ evidenceLevels: string[] }>("/api/meta/evidence-levels");
+  const mechanisms = meta?.persuasionMechanisms ?? [];
+  const levels = levelsMeta?.evidenceLevels ?? ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [form, setForm] = useState({ statement: "", problem: "", desire: "", motivation: "", objection: "", trigger: "", evidence_level: "", source: "" });
+  const [error, setError] = useState("");
+
+  const hasHardEvidence = signals.some((s) => ["FACT", "SUPPORTED"].includes((s.evidence_level || "").toUpperCase()));
+  const evidenceMechSelected = selected.filter((name) => mechanisms.find((m) => m.name === name)?.requires_evidence);
+  const showWarning = evidenceMechSelected.length > 0 && !hasHardEvidence;
+
+  const toggle = (name: string) => setSelected((cur) => (cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name]));
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    if (selected.length === 0) { setError("Select at least one mechanism"); return; }
+    const response = await fetch(`/api/products/${productId}/buyer-hypotheses`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, mechanism: selected.join("+") })
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body) {
+      setError(body ? JSON.stringify(body.issues ?? body.error) : `Request failed (${response.status})`);
+      return;
+    }
+    setForm({ statement: "", problem: "", desire: "", motivation: "", objection: "", trigger: "", evidence_level: "", source: "" });
+    setSelected([]);
+    setOpen(false);
+    onSaved();
+  };
+
+  return (
+    <div className="panel intel">
+      <div className="intelHead">
+        <h3>Buyer Hypotheses</h3>
+        <button className="ghost" type="button" onClick={() => setOpen((v) => !v)}>{open ? "Cancel" : "+ Add hypothesis"}</button>
+      </div>
+      <p className="muted intelNote">Quem compraria e por que — hipoteses acionaveis para angles, nao personas. Cada uma carrega evidencia + mecanismo.</p>
+      {open && (
+        <form className="intelForm" onSubmit={submit}>
+          <label className="field wide"><span>Statement</span><input value={form.statement} onChange={(e) => setForm({ ...form, statement: e.target.value })} placeholder="Donos que gostam de compartilhar conteudo divertido com pets" required /></label>
+          <label className="field"><span>Evidence</span>
+            <select value={form.evidence_level} onChange={(e) => setForm({ ...form, evidence_level: e.target.value })} required>
+              <option value="">Select</option>
+              {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Problem</span><input value={form.problem} onChange={(e) => setForm({ ...form, problem: e.target.value })} /></label>
+          <label className="field"><span>Desire</span><input value={form.desire} onChange={(e) => setForm({ ...form, desire: e.target.value })} /></label>
+          <label className="field"><span>Motivation</span><input value={form.motivation} onChange={(e) => setForm({ ...form, motivation: e.target.value })} /></label>
+          <label className="field"><span>Objection</span><input value={form.objection} onChange={(e) => setForm({ ...form, objection: e.target.value })} /></label>
+          <label className="field"><span>Trigger</span><input value={form.trigger} onChange={(e) => setForm({ ...form, trigger: e.target.value })} /></label>
+          <label className="field"><span>Source</span><input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} /></label>
+          <div className="field wide">
+            <span>Mechanisms <small className="muted">(* exige evidencia)</small></span>
+            <div className="mechPick">
+              {mechanisms.map((m) => (
+                <button type="button" key={m.name} className={`mechChip${selected.includes(m.name) ? " on" : ""}${m.requires_evidence ? " req" : ""}`} onClick={() => toggle(m.name)}>{m.name}{m.requires_evidence ? " *" : ""}</button>
+              ))}
+            </div>
+          </div>
+          {showWarning && <p className="warnLine">Mecanismo que exige evidencia ({evidenceMechSelected.join(", ")}) selecionado sem signal FACT/SUPPORTED de apoio. Registre a evidencia antes de usar como claim.</p>}
+          <button className="primary" type="submit">Add hypothesis</button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+      {hypotheses.length === 0 ? (
+        <p className="muted">No buyer hypotheses yet. Add who would buy this and why.</p>
+      ) : (
+        <div className="hypList">
+          {hypotheses.map((h) => (
+            <div key={h.buyer_hypothesis_id} className="hypCard">
+              <div className="hypTop">
+                <span className="hypId">{h.buyer_hypothesis_id}</span>
+                <EvidenceBadge level={h.evidence_level} />
+                <span className="hypStatus">{h.status || "PROPOSED"}</span>
+              </div>
+              <strong>{h.statement}</strong>
+              <div className="mechRow">{(h.mechanism || "").split("+").filter(Boolean).map((mm) => <span key={mm} className="mechTag">{mm.trim()}</span>)}</div>
+              {(h.problem || h.desire || h.objection || h.trigger) && (
+                <div className="hypMeta">
+                  {h.problem && <span><b>problem</b> {h.problem}</span>}
+                  {h.desire && <span><b>desire</b> {h.desire}</span>}
+                  {h.objection && <span><b>objection</b> {h.objection}</span>}
+                  {h.trigger && <span><b>trigger</b> {h.trigger}</span>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FactorChip({ label, factor }: { label: string; factor?: AngleFactor }) {
+  const lvl = (factor?.level || "UNKNOWN").toUpperCase();
+  return <span className={`factor factor-${lvl.toLowerCase()}`} title={factor?.reason || ""}>{label}: {lvl}</span>;
+}
+
+function Angles({ productId, angles, ranking, hypotheses, signals, onSaved }: { productId: string; angles: Row[]; ranking: RankedAngle[]; hypotheses: Row[]; signals: Row[]; onSaved: () => void }) {
+  const { data: mechMeta } = useApi<{ persuasionMechanisms: { name: string; requires_evidence: boolean }[] }>("/api/meta/persuasion-mechanisms");
+  const { data: levelsMeta } = useApi<{ evidenceLevels: string[] }>("/api/meta/evidence-levels");
+  const mechanisms = mechMeta?.persuasionMechanisms ?? [];
+  const levels = levelsMeta?.evidenceLevels ?? ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
+  const rankingById = new Map(ranking.map((r) => [r.angle_id, r]));
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [form, setForm] = useState({ buyer_hypothesis_id: "", name: "", description: "", hook_direction: "", promise: "", creative_hypothesis: "", evidence_level: "", priority: "", success_metric: "", source: "" });
+  const [error, setError] = useState("");
+
+  const hasHardEvidence = signals.some((s) => ["FACT", "SUPPORTED"].includes((s.evidence_level || "").toUpperCase()));
+  const evidenceMechSelected = selected.filter((name) => mechanisms.find((m) => m.name === name)?.requires_evidence);
+  const showWarning = evidenceMechSelected.length > 0 && !hasHardEvidence;
+  const toggle = (name: string) => setSelected((cur) => (cur.includes(name) ? cur.filter((x) => x !== name) : [...cur, name]));
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    if (!form.buyer_hypothesis_id) { setError("Select a buyer hypothesis"); return; }
+    if (selected.length === 0) { setError("Select at least one mechanism"); return; }
+    const response = await fetch(`/api/products/${productId}/angles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, mechanism: selected.join("+") })
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body) {
+      setError(body ? JSON.stringify(body.issues ?? body.error) : `Request failed (${response.status})`);
+      return;
+    }
+    setForm({ buyer_hypothesis_id: "", name: "", description: "", hook_direction: "", promise: "", creative_hypothesis: "", evidence_level: "", priority: "", success_metric: "", source: "" });
+    setSelected([]);
+    setOpen(false);
+    onSaved();
+  };
+
+  const ordered = [...angles].sort((a, b) => (rankingById.get(b.angle_id)?.signal ?? 0) - (rankingById.get(a.angle_id)?.signal ?? 0));
+
+  return (
+    <div className="panel intel">
+      <div className="intelHead">
+        <h3>Angles</h3>
+        <button className="ghost" type="button" onClick={() => setOpen((v) => !v)} disabled={hypotheses.length === 0}>{open ? "Cancel" : "+ Add angle"}</button>
+      </div>
+      <p className="muted intelNote">Hipoteses de comunicacao (nascem de uma buyer hypothesis). Angle nao e format nem hook. Ordenados por ranking explicavel.</p>
+      {hypotheses.length === 0 && <p className="muted">Adicione uma buyer hypothesis primeiro — todo angle nasce de uma.</p>}
+      {open && (
+        <form className="intelForm" onSubmit={submit}>
+          <label className="field"><span>Buyer hypothesis</span>
+            <select value={form.buyer_hypothesis_id} onChange={(e) => setForm({ ...form, buyer_hypothesis_id: e.target.value })} required>
+              <option value="">Select</option>
+              {hypotheses.map((h) => <option key={h.buyer_hypothesis_id} value={h.buyer_hypothesis_id}>{h.buyer_hypothesis_id} - {(h.statement || "").slice(0, 40)}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Evidence</span>
+            <select value={form.evidence_level} onChange={(e) => setForm({ ...form, evidence_level: e.target.value })} required>
+              <option value="">Select</option>
+              {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field wide"><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Transformacao divertida" required /></label>
+          <label className="field wide"><span>Description</span><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+          <label className="field"><span>Hook direction</span><input value={form.hook_direction} onChange={(e) => setForm({ ...form, hook_direction: e.target.value })} /></label>
+          <label className="field"><span>Promise</span><input value={form.promise} onChange={(e) => setForm({ ...form, promise: e.target.value })} /></label>
+          <label className="field wide"><span>Creative hypothesis</span><input value={form.creative_hypothesis} onChange={(e) => setForm({ ...form, creative_hypothesis: e.target.value })} /></label>
+          <label className="field"><span>Priority (1 = first)</span><input value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} /></label>
+          <label className="field"><span>Success metric</span><input value={form.success_metric} onChange={(e) => setForm({ ...form, success_metric: e.target.value })} /></label>
+          <div className="field wide">
+            <span>Mechanisms <small className="muted">(* exige evidencia)</small></span>
+            <div className="mechPick">{mechanisms.map((m) => <button type="button" key={m.name} className={`mechChip${selected.includes(m.name) ? " on" : ""}${m.requires_evidence ? " req" : ""}`} onClick={() => toggle(m.name)}>{m.name}{m.requires_evidence ? " *" : ""}</button>)}</div>
+          </div>
+          {showWarning && <p className="warnLine">Mecanismo que exige evidencia ({evidenceMechSelected.join(", ")}) sem signal FACT/SUPPORTED de apoio. Mantenha o claim honesto ate haver evidencia.</p>}
+          <button className="primary" type="submit">Add angle</button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+      {angles.length === 0 ? (
+        <p className="muted">No angles yet. Turn a buyer hypothesis into a testable communication idea.</p>
+      ) : (
+        <div className="hypList">
+          {ordered.map((a) => {
+            const r = rankingById.get(a.angle_id);
+            return (
+              <div key={a.angle_id} className="hypCard">
+                <div className="hypTop">
+                  <span className="hypId">{a.angle_id}</span>
+                  <EvidenceBadge level={a.evidence_level} />
+                  {a.priority && <span className="prio">P{a.priority}</span>}
+                  <span className="hypStatus">{a.status || "PROPOSED"}</span>
+                </div>
+                <strong>{a.name}</strong>
+                {a.description && <span className="aDesc">{a.description}</span>}
+                <div className="mechRow">{(a.mechanism || "").split("+").filter(Boolean).map((mm) => <span key={mm} className="mechTag">{mm.trim()}</span>)}</div>
+                {(a.hook_direction || a.promise) && <div className="hypMeta">{a.hook_direction && <span><b>hook</b> {a.hook_direction}</span>}{a.promise && <span><b>promise</b> {a.promise}</span>}</div>}
+                {r && (
+                  <div className="scorecard">
+                    <FactorChip label="Buyer" factor={r.factors.relevanceToBuyer} />
+                    <FactorChip label="Evidence" factor={r.factors.evidenceStrength} />
+                    <FactorChip label="Testability" factor={r.factors.testability} />
+                    <FactorChip label="Novelty" factor={r.factors.novelty} />
+                    <FactorChip label="History" factor={r.factors.historicalPerformance} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CreativePacks({ productId, packs, angles, onSaved }: { productId: string; packs: Row[]; angles: Row[]; onSaved: () => void }) {
+  const { data: levelsMeta } = useApi<{ evidenceLevels: string[] }>("/api/meta/evidence-levels");
+  const { data: statusMeta } = useApi<{ exploreExploit: string[] }>("/api/meta/creative-statuses");
+  const levels = levelsMeta?.evidenceLevels ?? ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
+  const modes = statusMeta?.exploreExploit ?? ["EXPLORE", "EXPLOIT"];
+  const [open, setOpen] = useState(false);
+  const [brief, setBrief] = useState("");
+  const [error, setError] = useState("");
+  const empty = { angle_id: "", hook: "", evidence_level: "", explore_or_exploit: "EXPLORE", platform: "TikTok", hook_seconds: "0-3", duration_seconds: "", script: "", scenes: "", visual_direction: "", image_prompt: "", animation_prompt: "", voiceover: "", on_screen_text: "", cta: "", success_metric: "", hypothesis: "", expected_learning: "", ai_operator: "claude-code" };
+  const [form, setForm] = useState(empty);
+  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  const loadBrief = async () => {
+    setError("");
+    setBrief("");
+    if (!form.angle_id) { setError("Select an angle first"); return; }
+    const res = await fetch(`/api/products/${productId}/angles/${form.angle_id}/brief-context`);
+    const body = await res.json().catch(() => null);
+    setBrief(body ? JSON.stringify(body, null, 2) : `Failed (${res.status})`);
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError("");
+    if (!form.angle_id) { setError("Select an angle"); return; }
+    const res = await fetch(`/api/products/${productId}/creatives`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form)
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) {
+      setError(body ? JSON.stringify(body.issues ?? body.error) : `Request failed (${res.status})`);
+      return;
+    }
+    setForm(empty);
+    setBrief("");
+    setOpen(false);
+    onSaved();
+  };
+
+  return (
+    <div className="panel intel">
+      <div className="intelHead">
+        <h3>Creative Packs</h3>
+        <button className="ghost" type="button" onClick={() => setOpen((v) => !v)} disabled={angles.length === 0}>{open ? "Cancel" : "+ Add creative pack"}</button>
+      </div>
+      <p className="muted intelNote">A receita testavel de um criativo (nasce de um angle). Hook de 0-3s, roteiro, cenas, prompts Nano Banana/Higgsfield. Estrategia e hipotese ate o experimento.</p>
+      {angles.length === 0 && <p className="muted">Crie um angle primeiro — todo creative pack nasce de um.</p>}
+      {open && (
+        <form className="intelForm" onSubmit={submit}>
+          <label className="field"><span>Angle</span>
+            <select value={form.angle_id} onChange={(e) => set("angle_id", e.target.value)} required>
+              <option value="">Select</option>
+              {angles.map((a) => <option key={a.angle_id} value={a.angle_id}>{a.angle_id} - {(a.name || "").slice(0, 34)}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Evidence</span>
+            <select value={form.evidence_level} onChange={(e) => set("evidence_level", e.target.value)} required>
+              <option value="">Select</option>
+              {levels.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Explore / Exploit</span>
+            <select value={form.explore_or_exploit} onChange={(e) => set("explore_or_exploit", e.target.value)}>
+              {modes.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Platform</span><input value={form.platform} onChange={(e) => set("platform", e.target.value)} /></label>
+          <div className="field wide"><button className="ghost" type="button" onClick={loadBrief}>Load brief context (for Claude Code)</button></div>
+          {brief && <pre className="briefBox">{brief}</pre>}
+          <label className="field wide"><span>Hook (0-3s)</span><input value={form.hook} onChange={(e) => set("hook", e.target.value)} placeholder="Meu cachorro entrou normal... e saiu outra pessoa" required /></label>
+          <label className="field"><span>Hook seconds</span><input value={form.hook_seconds} onChange={(e) => set("hook_seconds", e.target.value)} /></label>
+          <label className="field"><span>Duration (s)</span><input value={form.duration_seconds} onChange={(e) => set("duration_seconds", e.target.value)} /></label>
+          <label className="field wide"><span>Script</span><textarea value={form.script} onChange={(e) => set("script", e.target.value)} /></label>
+          <label className="field wide"><span>Scenes</span><textarea value={form.scenes} onChange={(e) => set("scenes", e.target.value)} /></label>
+          <label className="field wide"><span>Visual direction</span><textarea value={form.visual_direction} onChange={(e) => set("visual_direction", e.target.value)} /></label>
+          <label className="field wide"><span>Image prompt (Nano Banana)</span><textarea value={form.image_prompt} onChange={(e) => set("image_prompt", e.target.value)} /></label>
+          <label className="field wide"><span>Animation prompt (Higgsfield)</span><textarea value={form.animation_prompt} onChange={(e) => set("animation_prompt", e.target.value)} /></label>
+          <label className="field"><span>Voiceover</span><input value={form.voiceover} onChange={(e) => set("voiceover", e.target.value)} /></label>
+          <label className="field"><span>On-screen text</span><input value={form.on_screen_text} onChange={(e) => set("on_screen_text", e.target.value)} /></label>
+          <label className="field"><span>CTA</span><input value={form.cta} onChange={(e) => set("cta", e.target.value)} /></label>
+          <label className="field"><span>Success metric</span><input value={form.success_metric} onChange={(e) => set("success_metric", e.target.value)} /></label>
+          <label className="field wide"><span>Hypothesis</span><input value={form.hypothesis} onChange={(e) => set("hypothesis", e.target.value)} /></label>
+          <label className="field wide"><span>Expected learning</span><input value={form.expected_learning} onChange={(e) => set("expected_learning", e.target.value)} /></label>
+          <button className="primary" type="submit">Add creative pack</button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+      {packs.length === 0 ? (
+        <p className="muted">No creative packs yet. Turn an angle into a testable creative recipe.</p>
+      ) : (
+        <div className="hypList">
+          {packs.map((c) => (
+            <div key={c.creative_id} className="hypCard">
+              <div className="hypTop">
+                <span className="hypId">{c.creative_id}</span>
+                <span className="mechTag">{c.angle_id}</span>
+                <span className={`ee ee-${(c.explore_or_exploit || "explore").toLowerCase()}`}>{c.explore_or_exploit || "EXPLORE"}</span>
+                <EvidenceBadge level={c.evidence_level} />
+                {c.owner && <span className={`who w-${c.owner.toLowerCase()}`}>{c.owner}</span>}
+              </div>
+              <strong>{c.hook}</strong>
+              <div className="mechRow">
+                <span className="stratChip">strategy: {c.strategy_status || "DRAFT"}</span>
+                <span className="prodChip">prod: {c.production_status || "BRIEF"}</span>
+              </div>
+              {(c as BoardCreative).next_action && <div className="wsNext">Next: {(c as BoardCreative).next_action!.action}</div>}
+              <div className="hypMeta">
+                {c.platform && <span><b>platform</b> {c.platform}</span>}
+                {c.cta && <span><b>cta</b> {c.cta}</span>}
+                {c.success_metric && <span><b>metric</b> {c.success_metric}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type BoardCreative = Row & { next_action?: { tool: string; action: string } };
+
+function WorkspaceCard({ creative, statuses, owners, onUpdate }: { creative: BoardCreative; statuses: string[]; owners: string[]; onUpdate: (patch: Record<string, string>) => void }) {
+  const [openAssets, setOpenAssets] = useState(false);
+  const [assets, setAssets] = useState({
+    image_asset: creative.image_asset ?? "",
+    video_asset: creative.video_asset ?? "",
+    final_asset: creative.final_asset ?? "",
+    production_notes: creative.production_notes ?? ""
+  });
+  const na = creative.next_action;
+  return (
+    <div className="wsCard">
+      <div className="wsTop">
+        <b>{creative.creative_id}</b>
+        <span className="mut">{creative.product_id}</span>
+        {creative.owner && <span className={`who w-${creative.owner.toLowerCase()}`}>{creative.owner}</span>}
+      </div>
+      <div className="wsHook">{creative.hook}</div>
+      {na && <div className="wsNext">{na.action}{na.tool ? ` · ${na.tool}` : ""}</div>}
+      <div className="wsControls">
+        <select value={creative.production_status || "BRIEF"} onChange={(e) => onUpdate({ production_status: e.target.value })}>
+          {statuses.map((st) => <option key={st} value={st}>{st}</option>)}
+        </select>
+        <select value={creative.owner || ""} onChange={(e) => onUpdate({ owner: e.target.value })}>
+          <option value="">owner</option>
+          {owners.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+        <button type="button" className="ghost wsAssetsBtn" onClick={() => setOpenAssets((v) => !v)}>{openAssets ? "Hide" : "Assets"}</button>
+      </div>
+      {openAssets && (
+        <div className="wsAssets">
+          <input placeholder="image_asset (Nano Banana)" value={assets.image_asset} onChange={(e) => setAssets({ ...assets, image_asset: e.target.value })} />
+          <input placeholder="video_asset (Higgsfield)" value={assets.video_asset} onChange={(e) => setAssets({ ...assets, video_asset: e.target.value })} />
+          <input placeholder="final_asset (CapCut)" value={assets.final_asset} onChange={(e) => setAssets({ ...assets, final_asset: e.target.value })} />
+          <input placeholder="production_notes" value={assets.production_notes} onChange={(e) => setAssets({ ...assets, production_notes: e.target.value })} />
+          <button type="button" className="primary" onClick={() => { onUpdate(assets); setOpenAssets(false); }}>Save assets</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WorkspacePage() {
+  const [refresh, setRefresh] = useState(0);
+  const { data } = useApi<{ creatives: BoardCreative[]; productionStatuses: string[] }>("/api/creatives/board", refresh);
+  const { data: meta } = useApi<{ owners: string[] }>("/api/meta/creative-statuses");
+  const statuses = data?.productionStatuses ?? ["BRIEF", "IMAGE", "ANIMATION", "EDIT", "READY_TO_POST", "PUBLISHED", "BLOCKED"];
+  const owners = meta?.owners ?? ["JOAO", "PIETRA"];
+  const creatives = data?.creatives ?? [];
+
+  const update = async (productId: string, creativeId: string, patch: Record<string, string>) => {
+    await fetch(`/api/products/${productId}/creatives/${creativeId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    setRefresh((n) => n + 1);
+  };
+
+  return (
+    <section>
+      <Header title="Creative Workspace" subtitle="Esteira de producao. Strategy e production sao separados. Who / What / Next action por creative." />
+      {creatives.length === 0 ? (
+        <Empty title="No creatives in production." action="Aprove creative packs de um produto para preencher o quadro." />
+      ) : (
+        <div className="wsBoard">
+          {statuses.map((s) => {
+            const cards = creatives.filter((c) => (c.production_status || "BRIEF") === s);
+            return (
+              <div key={s} className="wsCol">
+                <h4>{s} <span>{cards.length}</span></h4>
+                {cards.map((c) => (
+                  <WorkspaceCard key={c.creative_id} creative={c} statuses={statuses} owners={owners} onUpdate={(patch) => update(c.product_id, c.creative_id, patch)} />
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ProductDetailPage({ productId, onBack }: { productId: string; onBack: () => void }) {
   const [refresh, setRefresh] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -416,6 +930,10 @@ function ProductDetailPage({ productId, onBack }: { productId: string; onBack: (
       <div className="toolbar"><button className="primary" onClick={() => setEditing(true)}>Edit Product</button></div>
       {editing && <ProductForm product={p} onClose={() => setEditing(false)} onSaved={() => setRefresh((n) => n + 1)} />}
       <Lifecycle current={p.lifecycle_status || p.status} />
+      <ProductIntelligence productId={p.product_id} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
+      <BuyerHypotheses productId={p.product_id} hypotheses={data.buyerHypotheses} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
+      <Angles productId={p.product_id} angles={data.angles} ranking={data.angleRanking} hypotheses={data.buyerHypotheses} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
+      <CreativePacks productId={p.product_id} packs={data.creativePacks} angles={data.angles} onSaved={() => setRefresh((n) => n + 1)} />
       <div className="grid two">
         <Panel title="Product information">
           <StatLine label="Price" value={money(Number(p.price || 0))} />
@@ -434,7 +952,6 @@ function ProductDetailPage({ productId, onBack }: { productId: string; onBack: (
       </div>
       <div className="grid two">
         <Panel title="Affiliate links"><MiniTable rows={data.affiliateLinks} empty="No affiliate links yet." /></Panel>
-        <Panel title="Demand signals"><MiniTable rows={data.signals} empty="No demand signals yet." /></Panel>
         <Panel title="Creative ideas"><MiniTable rows={data.creativeIdeas} empty="No creative ideas yet." /></Panel>
         <Panel title="Creatives"><MiniTable rows={data.creatives} empty="No creatives yet." /></Panel>
         <Panel title="Experiments"><MiniTable rows={data.experiments} empty="No experiments yet." /></Panel>
