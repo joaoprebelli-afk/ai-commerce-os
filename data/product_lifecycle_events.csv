@@ -1,0 +1,2 @@
+event_id,product_id,from_status,to_status,event_date,criteria_met,evidence_url,owner,notes
+EVT001,P001,,DISCOVERED,2026-08-27,Initial product creation,,,

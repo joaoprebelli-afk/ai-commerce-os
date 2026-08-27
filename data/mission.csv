@@ -1,0 +1,2 @@
+mission_id,name,goal,start_date,end_date,status,target_products_researched,target_products_shortlisted,target_products_tested,target_creatives_per_product,target_creatives_created,target_creatives_published,target_experiments,target_orders,model_note,notes
+M001,First Sale Sprint,FIRST_SALE,2026-08-27,2026-09-26,active,10,3,3,5,15,15,3,1,Modelo inicial de experimentacao. Nao e regra fixa; ajustar conforme aprendemos.,

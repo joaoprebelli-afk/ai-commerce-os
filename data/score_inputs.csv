@@ -1,0 +1,17 @@
+score_id,score_type,variable_name,description,direction,weight_status,data_source,status,notes,weight
+score_001,product_score,demand_signal,Apparent demand from sales reviews search trend or creator repetition,higher_is_better,candidate,products/product_signals,active,,0.25
+score_002,product_score,category_growth,Whether category appears to be expanding,higher_is_better,candidate,product_signals,active,,0.10
+score_003,product_score,commission_rate,Affiliate commission rate or expected margin,higher_is_better,candidate,products,active,,0.20
+score_004,product_score,price_accessibility,How easy the purchase is for impulse buyers,higher_is_better,candidate,products,active,Lower price may improve this but formula is not defined,0.15
+score_005,product_score,visual_demonstrability,How easy it is to show the product benefit in short video,higher_is_better,candidate,manual_review,active,,0.20
+score_006,product_score,compliance_risk,Risk of policy legal medical or IP issues,lower_is_better,candidate,products/manual_review,active,,0.10
+score_007,creative_score,hook_strength,Ability of opening line/visual to stop scroll,higher_is_better,candidate,creative_database/performance,active,,0.30
+score_008,creative_score,retention_signal,Retention or watch time relative to benchmark,higher_is_better,candidate,performance,active,,0.20
+score_009,creative_score,ctr,Click through rate from content to link,higher_is_better,candidate,performance,active,,0.30
+score_010,creative_score,commission_per_1000_views,Economic value normalized by reach,higher_is_better,candidate,performance,active,,0.20
+score_011,opportunity_score,competition_intensity,How crowded/saturated the product/category appears,lower_is_better,candidate,product_signals,active,,0.40
+score_012,opportunity_score,execution_speed,How quickly team can create and publish credible tests,higher_is_better,candidate,tasks/production_queue,active,,0.40
+score_013,opportunity_score,supplier_availability,Whether suppliers and variants appear available,higher_is_better,candidate,future_supplier_research,planned,,0.20
+score_014,white_label_score,validated_demand,Demand proven through affiliate tests,higher_is_better,candidate,experiments/performance/winners,active,,0.50
+score_015,white_label_score,projected_margin,Expected margin after sourcing packaging logistics and returns,higher_is_better,candidate,future_supplier_research,planned,,0.30
+score_016,white_label_score,differentiation_potential,Ability to improve bundle packaging positioning or product,higher_is_better,candidate,manual_review,planned,,0.20

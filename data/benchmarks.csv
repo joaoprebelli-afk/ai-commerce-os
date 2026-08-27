@@ -1,0 +1,7 @@
+benchmark_id,scope,scope_value,metric,comparator,value,unit,min_sample_views,status,notes
+BM001,global,,min_sample_views,gte,5000,views,5000,seed,Reach minimo antes de julgar um creative. Ajustar com dados reais.
+BM002,global,,ctr,gte,1.0,percent,5000,seed,CTR semente. Substituir pela mediana da conta quando houver historico.
+BM003,global,,commission_per_1000_views,gte,1.0,BRL,5000,seed,Valor economico semente. Substituir pela mediana da conta.
+BM004,platform,TikTok,ctr,gte,1.0,percent,5000,seed,Semente por plataforma.
+BM005,platform,Instagram,ctr,gte,0.8,percent,5000,seed,Semente por plataforma.
+BM006,platform,Facebook,ctr,gte,0.8,percent,5000,seed,Semente por plataforma.
