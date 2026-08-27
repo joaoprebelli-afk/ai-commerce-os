@@ -712,7 +712,215 @@ function Angles({ productId, angles, ranking, hypotheses, signals, onSaved }: { 
   );
 }
 
-function CreativePacks({ productId, packs, angles, onSaved }: { productId: string; packs: Row[]; angles: Row[]; onSaved: () => void }) {
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fall through to legacy path */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function CopyButton({ text, label = "Copy", small }: { text: string; label?: string; small?: boolean }) {
+  const [done, setDone] = useState(false);
+  const onClick = async () => {
+    const ok = await copyText(text || "");
+    setDone(ok);
+    setTimeout(() => setDone(false), 1400);
+  };
+  return (
+    <button type="button" className={`copyBtn${small ? " copyBtnSm" : ""}`} onClick={onClick} disabled={!text}>
+      {done ? "Copied ✓" : label}
+    </button>
+  );
+}
+
+// Full operational sheet for a single creative pack. Renders EVERY populated
+// field (no truncation) with copy buttons + a production view. Pure display of
+// data already returned by the API — no schema/data changes.
+function CreativePackDetail({ c, angles, hypotheses }: { c: BoardCreative; angles?: Row[]; hypotheses?: Row[] }) {
+  const angle = (angles || []).find((a) => a.angle_id === c.angle_id);
+  const hyp = (hypotheses || []).find((h) => h.buyer_hypothesis_id === c.buyer_hypothesis_id);
+  const angleLabel = angle ? `${angle.angle_id} — ${angle.name}` : (c.angle_id || "—");
+  const hypLabel = hyp ? `${hyp.buyer_hypothesis_id} — ${hyp.statement}` : (c.buyer_hypothesis_id || "—");
+  const na = c.next_action;
+  const scenes = (c.scenes || "").split(/\r?\n|;\s*/).map((s) => s.trim()).filter(Boolean);
+
+  const copyAll = [
+    `Creative ID: ${c.creative_id}`,
+    `Product: ${c.product_id}`,
+    `Buyer: ${hypLabel}`,
+    `Angle: ${angleLabel}`,
+    `Mechanism: ${c.mechanism || "—"}`,
+    `Hypothesis: ${c.hypothesis || "—"}`,
+    `Expected Learning: ${c.expected_learning || "—"}`,
+    "",
+    `HOOK (${c.hook_seconds || "0-3"}s): ${c.hook || "—"}`,
+    "",
+    `SCRIPT:\n${c.script || "—"}`,
+    "",
+    `SCENES:\n${c.scenes || "—"}`,
+    "",
+    `VISUAL DIRECTION:\n${c.visual_direction || "—"}`,
+    "",
+    `IMAGE PROMPT (Nano Banana):\n${c.image_prompt || "—"}`,
+    "",
+    `ANIMATION PROMPT (Higgsfield):\n${c.animation_prompt || "—"}`,
+    "",
+    `VOICEOVER:\n${c.voiceover || "—"}`,
+    `ON-SCREEN TEXT: ${c.on_screen_text || "—"}`,
+    `CTA: ${c.cta || "—"}`,
+    "",
+    `Platform: ${c.platform || "—"}`,
+    `Duration: ${c.duration_seconds || "—"}`,
+    `Success Metric: ${c.success_metric || "—"}`
+  ].join("\n");
+
+  return (
+    <div className="packDetail">
+      {/* 1. HEADER */}
+      <div className="pdHeadRow">
+        <div className="pdIds">
+          <span className="hypId">{c.creative_id}</span>
+          <span className="mut">{c.product_id}</span>
+          {c.mechanism && <span className="mechTag">{c.mechanism}</span>}
+          <span className={`ee ee-${(c.explore_or_exploit || "explore").toLowerCase()}`}>{c.explore_or_exploit || "EXPLORE"}</span>
+          <EvidenceBadge level={c.evidence_level} />
+          {c.owner && <span className={`who w-${c.owner.toLowerCase()}`}>{c.owner}</span>}
+        </div>
+        <CopyButton text={copyAll} label="Copy all" />
+      </div>
+
+      <div className="pdStatus">
+        <span className="stratChip">Strategy: {c.strategy_status || "DRAFT"}</span>
+        <span className="prodChip">Production: {c.production_status || "BRIEF"}</span>
+        {na && <span className="wsNext">Next: {na.action}{na.tool ? ` · ${na.tool}` : ""}</span>}
+      </div>
+
+      <div className="pdGrid">
+        <div><b>Buyer hypothesis</b><span>{hypLabel}</span></div>
+        <div><b>Angle</b><span>{angleLabel}</span></div>
+        <div><b>Mechanism</b><span>{c.mechanism || "—"}</span></div>
+        <div><b>Platform</b><span>{c.platform || "—"}</span></div>
+        <div><b>Duration</b><span>{c.duration_seconds || "—"}s</span></div>
+        <div><b>Success metric</b><span>{c.success_metric || "—"}</span></div>
+      </div>
+
+      {/* 11. WHY THIS CREATIVE */}
+      <div className="pdWhy">
+        <h5>Why are we testing this?</h5>
+        <p><b>Hypothesis:</b> {c.hypothesis || "—"}</p>
+        <p><b>Expected learning:</b> {c.expected_learning || "—"}</p>
+        <p className="mut">{angleLabel} · {hypLabel} · {c.mechanism || "—"}</p>
+      </div>
+
+      {/* 2. HOOK */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>Hook <span className="mut">({c.hook_seconds || "0-3"}s · os 0–3s são críticos)</span></h5><CopyButton small text={c.hook || ""} label="Copy hook" /></div>
+        <div className="pdHook">{c.hook || "—"}</div>
+      </section>
+
+      {/* 3. SCRIPT */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>Script</h5><CopyButton small text={c.script || ""} label="Copy script" /></div>
+        <pre className="pdText">{c.script || "—"}</pre>
+      </section>
+
+      {/* 4. SCENES */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>Scenes</h5><CopyButton small text={c.scenes || ""} label="Copy scenes" /></div>
+        {scenes.length > 1 ? (
+          <ol className="pdScenes">{scenes.map((s, i) => <li key={i}>{s}</li>)}</ol>
+        ) : (
+          <pre className="pdText">{c.scenes || "—"}</pre>
+        )}
+      </section>
+
+      {/* 5. VISUAL DIRECTION */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>Visual direction</h5><CopyButton small text={c.visual_direction || ""} label="Copy" /></div>
+        <pre className="pdText">{c.visual_direction || "—"}</pre>
+      </section>
+
+      {/* 6. NANO BANANA */}
+      <section className="pdSec pdTool">
+        <div className="pdSecHead"><h5>Image generation · <span className="toolName">Nano Banana</span></h5><CopyButton small text={c.image_prompt || ""} label="Copy image prompt" /></div>
+        <p className="mut pdToolNote">Prompt da IMAGEM BASE. Copie e cole no Nano Banana — não é executado automaticamente.</p>
+        <pre className="pdPrompt">{c.image_prompt || "—"}</pre>
+      </section>
+
+      {/* 7. HIGGSFIELD */}
+      <section className="pdSec pdTool">
+        <div className="pdSecHead"><h5>Animation · <span className="toolName">Higgsfield</span></h5><CopyButton small text={c.animation_prompt || ""} label="Copy animation prompt" /></div>
+        <p className="mut pdToolNote">Prompt para animar a imagem base. Copie e cole no Higgsfield — não é executado automaticamente.</p>
+        <pre className="pdPrompt">{c.animation_prompt || "—"}</pre>
+      </section>
+
+      {/* 8. VOICEOVER */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>Voiceover</h5><CopyButton small text={c.voiceover || ""} label="Copy voiceover" /></div>
+        <pre className="pdText">{c.voiceover || "—"}</pre>
+      </section>
+
+      {/* 9. ON-SCREEN TEXT */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>On-screen text</h5><CopyButton small text={c.on_screen_text || ""} label="Copy text" /></div>
+        <pre className="pdText">{c.on_screen_text || "—"}</pre>
+      </section>
+
+      {/* 10. CTA */}
+      <section className="pdSec">
+        <div className="pdSecHead"><h5>CTA</h5><CopyButton small text={c.cta || ""} label="Copy CTA" /></div>
+        <div className="pdCta">{c.cta || "—"}</div>
+      </section>
+
+      {/* 12. PRODUCTION VIEW */}
+      <section className="pdSec pdProd">
+        <h5>Production view</h5>
+        <div className="pdStep">
+          <div className="pdStepHead"><b>STEP 1 — IMAGE</b><span className="toolName">Nano Banana</span><CopyButton small text={c.image_prompt || ""} label="Copy prompt" /></div>
+          <div className="mut">Action: Generate base image · Status atual: {c.production_status || "BRIEF"}</div>
+          <pre className="pdPrompt sm">{c.image_prompt || "—"}</pre>
+        </div>
+        <div className="pdStep">
+          <div className="pdStepHead"><b>STEP 2 — ANIMATION</b><span className="toolName">Higgsfield</span><CopyButton small text={c.animation_prompt || ""} label="Copy prompt" /></div>
+          <div className="mut">Action: Animate the image</div>
+          <pre className="pdPrompt sm">{c.animation_prompt || "—"}</pre>
+        </div>
+        <div className="pdStep">
+          <div className="pdStepHead"><b>STEP 3 — EDIT</b><span className="toolName">CapCut</span></div>
+          <div className="pdEditGrid">
+            <div><b>Script</b><pre className="pdText sm">{c.script || "—"}</pre></div>
+            <div><b>Voiceover</b><pre className="pdText sm">{c.voiceover || "—"}</pre></div>
+            <div><b>On-screen text</b><pre className="pdText sm">{c.on_screen_text || "—"}</pre></div>
+            <div><b>CTA</b><pre className="pdText sm">{c.cta || "—"}</pre></div>
+          </div>
+        </div>
+        <div className="pdStep">
+          <div className="pdStepHead"><b>STEP 4 — READY TO POST</b></div>
+          <div className="mut">Platform: {c.platform || "—"} · Duration: {c.duration_seconds || "—"}s · Success metric: {c.success_metric || "—"}</div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CreativePacks({ productId, packs, angles, hypotheses, onSaved }: { productId: string; packs: Row[]; angles: Row[]; hypotheses: Row[]; onSaved: () => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
   const { data: levelsMeta } = useApi<{ evidenceLevels: string[] }>("/api/meta/evidence-levels");
   const { data: statusMeta } = useApi<{ exploreExploit: string[] }>("/api/meta/creative-statuses");
   const levels = levelsMeta?.evidenceLevels ?? ["FACT", "SUPPORTED", "INFERENCE", "ASSUMPTION", "UNKNOWN"];
@@ -825,6 +1033,12 @@ function CreativePacks({ productId, packs, angles, onSaved }: { productId: strin
                 {c.cta && <span><b>cta</b> {c.cta}</span>}
                 {c.success_metric && <span><b>metric</b> {c.success_metric}</span>}
               </div>
+              <div className="pdOpenRow">
+                <button type="button" className="ghost pdOpenBtn" onClick={() => setOpenId(openId === c.creative_id ? null : c.creative_id)}>
+                  {openId === c.creative_id ? "Close creative" : "Open creative"}
+                </button>
+              </div>
+              {openId === c.creative_id && <CreativePackDetail c={c as BoardCreative} angles={angles} hypotheses={hypotheses} />}
             </div>
           ))}
         </div>
@@ -843,6 +1057,7 @@ function WorkspaceCard({ creative, statuses, owners, onUpdate }: { creative: Boa
     final_asset: creative.final_asset ?? "",
     production_notes: creative.production_notes ?? ""
   });
+  const [openFull, setOpenFull] = useState(false);
   const na = creative.next_action;
   return (
     <div className="wsCard">
@@ -852,7 +1067,15 @@ function WorkspaceCard({ creative, statuses, owners, onUpdate }: { creative: Boa
         {creative.owner && <span className={`who w-${creative.owner.toLowerCase()}`}>{creative.owner}</span>}
       </div>
       <div className="wsHook">{creative.hook}</div>
+      <div className="mechRow">
+        <span className="stratChip">strategy: {creative.strategy_status || "DRAFT"}</span>
+        <span className="prodChip">prod: {creative.production_status || "BRIEF"}</span>
+      </div>
       {na && <div className="wsNext">{na.action}{na.tool ? ` · ${na.tool}` : ""}</div>}
+      <div className="pdOpenRow">
+        <button type="button" className="ghost pdOpenBtn" onClick={() => setOpenFull((v) => !v)}>{openFull ? "Close creative" : "Open creative"}</button>
+      </div>
+      {openFull && <CreativePackDetail c={creative} />}
       <div className="wsControls">
         <select value={creative.production_status || "BRIEF"} onChange={(e) => onUpdate({ production_status: e.target.value })}>
           {statuses.map((st) => <option key={st} value={st}>{st}</option>)}
@@ -933,7 +1156,7 @@ function ProductDetailPage({ productId, onBack }: { productId: string; onBack: (
       <ProductIntelligence productId={p.product_id} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
       <BuyerHypotheses productId={p.product_id} hypotheses={data.buyerHypotheses} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
       <Angles productId={p.product_id} angles={data.angles} ranking={data.angleRanking} hypotheses={data.buyerHypotheses} signals={data.signals} onSaved={() => setRefresh((n) => n + 1)} />
-      <CreativePacks productId={p.product_id} packs={data.creativePacks} angles={data.angles} onSaved={() => setRefresh((n) => n + 1)} />
+      <CreativePacks productId={p.product_id} packs={data.creativePacks} angles={data.angles} hypotheses={data.buyerHypotheses} onSaved={() => setRefresh((n) => n + 1)} />
       <div className="grid two">
         <Panel title="Product information">
           <StatLine label="Price" value={money(Number(p.price || 0))} />

@@ -276,3 +276,49 @@ pre, code {
   .grid.four, .grid.two, .formGrid, .pipeline { grid-template-columns: 1fr; }
   .pageHeader { display: block; }
 }
+
+/* --- Creative Pack: full operational sheet (UX fix) --- */
+.copyBtn { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; background: #2f5d3a; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.copyBtn:hover { background: #274d30; }
+.copyBtn:disabled { background: #cdd3c9; cursor: not-allowed; }
+.copyBtnSm { font-size: 10.5px; padding: 3px 8px; }
+.pdOpenRow { margin-top: 6px; }
+.pdOpenBtn { font-size: 12px; }
+.mechRow { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.packDetail { margin-top: 10px; border-top: 2px solid #2f5d3a; padding-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.pdHeadRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pdIds { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pdStatus { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pdGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.pdGrid > div { display: flex; flex-direction: column; gap: 2px; background: #faf8f1; border: 1px solid #ebe8df; border-radius: 7px; padding: 6px 9px; }
+.pdGrid b { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #7c8471; }
+.pdGrid span { font-size: 12.5px; color: #2c342a; word-break: break-word; }
+
+.pdWhy { background: #f0f4e8; border: 1px solid #d9e3c6; border-radius: 8px; padding: 10px 12px; }
+.pdWhy h5 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #3f6420; }
+.pdWhy p { margin: 3px 0; font-size: 13px; line-height: 1.45; }
+
+.pdSec { display: flex; flex-direction: column; gap: 6px; }
+.pdSecHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pdSecHead h5 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #435046; }
+.pdHook { font-size: 17px; font-weight: 700; line-height: 1.35; color: #1f2a1f; background: #fff7e6; border: 1px solid #f0d9a8; border-left: 4px solid #e0a83a; border-radius: 8px; padding: 12px 14px; }
+.pdText { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; line-height: 1.5; color: #2c342a; background: #faf8f1; border: 1px solid #ebe8df; border-radius: 7px; padding: 9px 11px; }
+.pdText.sm { font-size: 12px; padding: 7px 9px; }
+.pdScenes { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.45; }
+.pdPrompt { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; color: #e8ede6; background: #232b23; border-radius: 8px; padding: 11px 13px; max-height: 340px; overflow: auto; }
+.pdPrompt.sm { max-height: 200px; font-size: 11.5px; }
+.pdTool { background: #f7f6ef; border: 1px solid #e6e3d7; border-radius: 8px; padding: 10px 12px; }
+.toolName { font-family: ui-monospace, monospace; font-size: 11px; background: #2f5d3a; color: #fff; border-radius: 5px; padding: 2px 7px; }
+.pdToolNote { margin: 0 0 2px; font-size: 11.5px; }
+.pdCta { font-size: 14px; font-weight: 700; color: #2f5d3a; background: #eef4df; border-radius: 7px; padding: 8px 11px; }
+
+.pdProd { background: #fbfaf5; border: 1px dashed #cfd6c6; border-radius: 8px; padding: 11px 12px; }
+.pdProd > h5 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #3f6420; }
+.pdStep { border-top: 1px solid #e6e3d7; padding: 8px 0; display: flex; flex-direction: column; gap: 5px; }
+.pdStep:first-of-type { border-top: none; }
+.pdStepHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pdStepHead b { font-size: 12px; }
+.pdEditGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.pdEditGrid > div { display: flex; flex-direction: column; gap: 3px; }
+.pdEditGrid b { font-size: 10px; text-transform: uppercase; color: #7c8471; }
